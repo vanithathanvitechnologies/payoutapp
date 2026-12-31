@@ -47,13 +47,20 @@ if ($method === 'GET') {
         $sql .= " AND p.status = ?";
         $params[] = $status;
 
-        // Pending rule: One monthku one time payout - once paid for current month, do NOT appear in pending list!
+        // Pending rule: Show only current month's due for active investments;
+        // once paid for the current month, do NOT appear in pending list!
         if ($status === 'pending') {
+            $sql .= " AND i.status = 'active' AND i.current_balance > 0";
+            if ($filter !== 'next_week') {
+                $sql .= " AND p.due_date >= ? AND p.due_date <= ?";
+                $params[] = $startMonth;
+                $params[] = $endMonth;
+            }
             $sql .= " AND p.investment_id NOT IN (
                 SELECT investment_id FROM payouts 
                 WHERE status = 'paid' 
-                  AND payment_date >= ? 
-                  AND payment_date <= ?
+                  AND due_date >= ? 
+                  AND due_date <= ?
             )";
             $params[] = $startMonth;
             $params[] = $endMonth;
@@ -147,11 +154,16 @@ if ($method === 'GET') {
 
             if (!$payout && $payoutId >= 9000) {
                 $targetInvId = $payoutId - 9000;
+                $targetMonthStart = date('Y-m-01', strtotime($paymentDate));
+                $targetMonthEnd = date('Y-m-t', strtotime($paymentDate));
                 $stmtFind = $pdo->prepare("SELECT i.*, p.id as existing_payout_id, i.status AS inv_status
                                            FROM investments i
-                                           LEFT JOIN payouts p ON p.investment_id = i.id AND p.status = 'pending'
+                                           LEFT JOIN payouts p ON p.investment_id = i.id
+                                               AND p.status = 'pending'
+                                               AND p.due_date >= ?
+                                               AND p.due_date <= ?
                                            WHERE i.id = ?");
-                $stmtFind->execute([$targetInvId]);
+                $stmtFind->execute([$targetMonthStart, $targetMonthEnd, $targetInvId]);
                 $found = $stmtFind->fetch();
                 if ($found) {
                     if (!empty($found['existing_payout_id'])) {
@@ -230,17 +242,19 @@ if ($method === 'GET') {
             // If active, automatically schedule the NEXT MONTH'S payout!
             if ($payout['inv_status'] === 'active' && (float)$payout['current_balance'] > 0) {
                 // Calculate next month's due date
-                $currentDue = strtotime($payout['due_date']);
-                $nextMonthTime = strtotime('+1 month', $currentDue);
-                $year = date('Y', $nextMonthTime);
-                $month = date('m', $nextMonthTime);
+                $currentDueDt = new DateTime($payout['due_date']);
+                $nextMonthDt = new DateTime($currentDueDt->format('Y-m-01'));
+                $nextMonthDt->modify('+1 month');
+                $year = (int)$nextMonthDt->format('Y');
+                $month = (int)$nextMonthDt->format('m');
 
-                // Use the investment day of month + offset
-                $invDay = (int)date('j', strtotime($payout['investment_date']));
+                // Use the investment date + offset day of month
+                $invDt = new DateTime($payout['investment_date']);
                 $offset = (int)($payout['payout_day_offset'] ?? 2);
-                $payoutDay = $invDay + $offset;
+                $anchorDt = (clone $invDt)->modify("+{$offset} days");
+                $payoutDay = (int)$anchorDt->format('j');
 
-                $daysInMonth = (int)date('t', strtotime("$year-$month-01"));
+                $daysInMonth = (int)$nextMonthDt->format('t');
                 $finalDay = min($payoutDay, $daysInMonth);
                 $nextDueDate = sprintf('%04d-%02d-%02d', $year, $month, $finalDay);
 

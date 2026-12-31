@@ -145,19 +145,24 @@ try {
                 $stmtInv->execute([$customerId, $initialAmount, $initialAmount, $percentage, $investDate, $offset, $notes]);
                 $investmentId = $pdo->lastInsertId();
 
-                // Calculate first payout due date:
-                // "customer 10 th apo invest panirukangana , payout panrathu next 2 days aprm kudukura mari varanum"
-                $invTime = strtotime($investDate);
-                $invDay = (int)date('j', $invTime);
-                $payoutDay = $invDay + $offset;
-
-                // First payout is in this cycle
-                $year = date('Y', $invTime);
-                $month = date('m', $invTime);
-                // Ensure valid day of month without requiring ext-calendar
-                $daysInMonth = (int)date('t', strtotime("$year-$month-01"));
-                $finalDay = min($payoutDay, $daysInMonth);
-                $dueDate = sprintf('%04d-%02d-%02d', $year, $month, $finalDay);
+                // Calculate first payout due date (next month on investment date + offset)
+                $firstPayoutInput = trim((string)($input['first_payout_date'] ?? ''));
+                if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $firstPayoutInput)) {
+                    $dueDate = $firstPayoutInput;
+                } else {
+                    $invDt = new DateTime($investDate);
+                    $anchorDt = (clone $invDt)->modify("+{$offset} days");
+                    $nextMonthDt = new DateTime($invDt->format('Y-m-01'));
+                    $nextMonthDt->modify('+1 month');
+                    $daysInMonth = (int)$nextMonthDt->format('t');
+                    $finalDay = min((int)$anchorDt->format('j'), $daysInMonth);
+                    $dueDate = sprintf(
+                        '%04d-%02d-%02d',
+                        (int)$nextMonthDt->format('Y'),
+                        (int)$nextMonthDt->format('m'),
+                        $finalDay
+                    );
+                }
 
                 $percentageAmount = ($initialAmount * $percentage) / 100.0;
 

@@ -95,18 +95,24 @@ try {
             $stmt->execute([$customerId, $amount, $amount, $percentage, $investDate, $offset, $notes]);
             $investmentId = $pdo->lastInsertId();
 
-            // Calculate first payout due date:
-            // Customer invests on 10th -> payout is 2 days after (12th of month)
-            $invTime = strtotime($investDate);
-            $invDay = (int)date('j', $invTime);
-            $payoutDay = $invDay + $offset;
-
-            // First payout is in this cycle
-            $year = date('Y', $invTime);
-            $month = date('m', $invTime);
-            $daysInMonth = (int)date('t', strtotime("$year-$month-01"));
-            $finalDay = min($payoutDay, $daysInMonth);
-            $dueDate = sprintf('%04d-%02d-%02d', $year, $month, $finalDay);
+            // Calculate first payout due date (next month on investment date + offset)
+            $firstPayoutInput = trim((string)($input['first_payout_date'] ?? ''));
+            if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $firstPayoutInput)) {
+                $dueDate = $firstPayoutInput;
+            } else {
+                $invDt = new DateTime($investDate);
+                $anchorDt = (clone $invDt)->modify("+{$offset} days");
+                $nextMonthDt = new DateTime($invDt->format('Y-m-01'));
+                $nextMonthDt->modify('+1 month');
+                $daysInMonth = (int)$nextMonthDt->format('t');
+                $finalDay = min((int)$anchorDt->format('j'), $daysInMonth);
+                $dueDate = sprintf(
+                    '%04d-%02d-%02d',
+                    (int)$nextMonthDt->format('Y'),
+                    (int)$nextMonthDt->format('m'),
+                    $finalDay
+                );
+            }
 
             $percentageAmount = ($amount * $percentage) / 100.0;
 

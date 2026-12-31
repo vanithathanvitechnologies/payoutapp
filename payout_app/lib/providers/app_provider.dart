@@ -155,6 +155,7 @@ class AppProvider with ChangeNotifier {
     return _payouts.where((payout) {
       if (!matches(payout)) return false;
       if (payout.isPaid) return true;
+      if (!payout.isPending) return false;
       final due = DateTime.tryParse(payout.dueDate);
       if (due == null) return true;
 
@@ -163,7 +164,7 @@ class AppProvider with ChangeNotifier {
     }).toList();
   }
 
-  String _monthLabel(DateTime d) {
+  static String _monthLabel(DateTime d) {
     const months = [
       'Jan',
       'Feb',
@@ -181,18 +182,34 @@ class AppProvider with ChangeNotifier {
     return '${months[d.month - 1]} ${d.year}';
   }
 
+  static bool _isSameMonth(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month;
+
   // ─── Pending Payouts ──────────────────────────────────────────────────────
-  List<Payout> get pendingPayouts => _buildPendingPayouts(_customers);
-  List<Payout> get pendingInvestorPayouts =>
-      _buildPendingPayouts(investorCustomers);
-  List<Payout> get pendingInvestmentPayouts =>
-      _buildPendingPayouts(investmentCustomers);
+  List<Payout> get pendingPayouts => buildPendingPayoutsForMonth(
+    sourceCustomers: _customers,
+    allPayouts: _payouts,
+    referenceDate: DateTime.now(),
+  );
+  List<Payout> get pendingInvestorPayouts => buildPendingPayoutsForMonth(
+    sourceCustomers: investorCustomers,
+    allPayouts: _payouts,
+    referenceDate: DateTime.now(),
+  );
+  List<Payout> get pendingInvestmentPayouts => buildPendingPayoutsForMonth(
+    sourceCustomers: investmentCustomers,
+    allPayouts: _payouts,
+    referenceDate: DateTime.now(),
+  );
 
-  List<Payout> _buildPendingPayouts(List<Customer> sourceCustomers) {
-    final now = DateTime.now();
-
+  @visibleForTesting
+  static List<Payout> buildPendingPayoutsForMonth({
+    required List<Customer> sourceCustomers,
+    required List<Payout> allPayouts,
+    required DateTime referenceDate,
+  }) {
     final paidInvestmentCycles = <String>{};
-    for (final p in _payouts) {
+    for (final p in allPayouts) {
       if (p.isPaid) {
         final due = DateTime.tryParse(p.dueDate);
         if (due != null) {
@@ -205,15 +222,24 @@ class AppProvider with ChangeNotifier {
 
     final Map<int, Payout> pendingMap = {};
     final sourceCustomerIds = sourceCustomers.map((c) => c.id).toSet();
+    final investmentsById = <int, Investment>{
+      for (final c in sourceCustomers)
+        for (final inv in c.investments) inv.id: inv,
+    };
 
-    for (final p in _payouts) {
-      if (p.isPaid) continue;
+    for (final p in allPayouts) {
+      if (!p.isPending) continue;
       if (!sourceCustomerIds.contains(p.customerId)) continue;
+      final inv = investmentsById[p.investmentId];
+      if (inv != null &&
+          (inv.status.toLowerCase() != 'active' || inv.currentBalance <= 0)) {
+        continue;
+      }
       final due = DateTime.tryParse(p.dueDate);
-      if (due != null &&
-          paidInvestmentCycles.contains(
-            '${p.investmentId}_${due.year}_${due.month}',
-          )) {
+      if (due == null || !_isSameMonth(due, referenceDate)) continue;
+      if (paidInvestmentCycles.contains(
+        '${p.investmentId}_${due.year}_${due.month}',
+      )) {
         continue;
       }
       if (!pendingMap.containsKey(p.investmentId)) {
@@ -223,16 +249,22 @@ class AppProvider with ChangeNotifier {
 
     for (final c in sourceCustomers) {
       for (final inv in c.investments) {
-        if (inv.status != 'active' || inv.currentBalance <= 0) continue;
+        if (inv.status.toLowerCase() != 'active' || inv.currentBalance <= 0) {
+          continue;
+        }
         if (!pendingMap.containsKey(inv.id)) {
-          final dueDate = inv.payoutDateForMonth(now);
+          final dueDate = inv.payoutDateForMonth(referenceDate);
           if (dueDate == null ||
+              !_isSameMonth(dueDate, referenceDate) ||
               paidInvestmentCycles.contains(
                 '${inv.id}_${dueDate.year}_${dueDate.month}',
               )) {
             continue;
           }
-          final dueDateStr = dueDate.toIso8601String().substring(0, 10);
+          final dueDateStr =
+              '${dueDate.year.toString().padLeft(4, '0')}-'
+              '${dueDate.month.toString().padLeft(2, '0')}-'
+              '${dueDate.day.toString().padLeft(2, '0')}';
           final pctAmt = (inv.currentBalance * inv.percentageToReturn) / 100.0;
 
           pendingMap[inv.id] = Payout(
@@ -249,7 +281,7 @@ class AppProvider with ChangeNotifier {
             customerName: c.name,
             mobileNo: c.mobileNo,
             area: c.area,
-            notes: 'Monthly payout for ${_monthLabel(now)}',
+            notes: 'Monthly payout for ${_monthLabel(referenceDate)}',
           );
         }
       }

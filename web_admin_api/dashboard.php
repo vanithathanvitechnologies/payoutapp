@@ -15,30 +15,38 @@ $activeCapital = (float)$pdo->query("SELECT COALESCE(SUM(current_balance), 0) FR
 $startMonth = date('Y-m-01');
 $endMonth = date('Y-m-t');
 
-// Rule: One monthku one time payout - once paid for current month, do NOT appear in pending count!
+// Rule: Pending list/counts include only current month's due for active investments!
 $totalPendingPayouts = (float)$pdo->query("
-    SELECT COALESCE(SUM(percentage_amount), 0) 
-    FROM payouts 
-    WHERE status = 'pending' 
-      AND due_date <= '{$endMonth}'
-      AND investment_id NOT IN (
+    SELECT COALESCE(SUM(p.percentage_amount), 0) 
+    FROM payouts p
+    JOIN investments i ON p.investment_id = i.id
+    WHERE p.status = 'pending' 
+      AND i.status = 'active'
+      AND i.current_balance > 0
+      AND p.due_date >= '{$startMonth}'
+      AND p.due_date <= '{$endMonth}'
+      AND p.investment_id NOT IN (
           SELECT investment_id FROM payouts 
           WHERE status = 'paid' 
-            AND payment_date >= '{$startMonth}' 
-            AND payment_date <= '{$endMonth}'
+            AND due_date >= '{$startMonth}' 
+            AND due_date <= '{$endMonth}'
       )
 ")->fetchColumn();
 
 $pendingPayoutCount = (int)$pdo->query("
     SELECT COUNT(*) 
-    FROM payouts 
-    WHERE status = 'pending' 
-      AND due_date <= '{$endMonth}'
-      AND investment_id NOT IN (
+    FROM payouts p
+    JOIN investments i ON p.investment_id = i.id
+    WHERE p.status = 'pending' 
+      AND i.status = 'active'
+      AND i.current_balance > 0
+      AND p.due_date >= '{$startMonth}'
+      AND p.due_date <= '{$endMonth}'
+      AND p.investment_id NOT IN (
           SELECT investment_id FROM payouts 
           WHERE status = 'paid' 
-            AND payment_date >= '{$startMonth}' 
-            AND payment_date <= '{$endMonth}'
+            AND due_date >= '{$startMonth}' 
+            AND due_date <= '{$endMonth}'
       )
 ")->fetchColumn();
 

@@ -120,18 +120,23 @@ $customerIdFilter = isset($_GET['customer_id']) ? (int)$_GET['customer_id'] : 0;
 $startOfMonth = date('Y-m-01');
 $endOfMonth = date('Y-m-t');
 
-// Rule: One monthku one time payout - once paid for current month, do NOT appear in pending list!
-// Also future month scheduled payouts don't appear in pending until that month comes.
+// Rule: Pending list shows only current month's due for active investments;
+// once paid for current month, do NOT appear in pending list!
+// Future month scheduled payouts don't appear in pending until that month starts.
 $sqlPending = "SELECT p.*, c.name AS customer_name, c.mobile_no, c.area, i.current_balance, i.percentage_to_return, i.investment_date, i.payout_day_offset
                FROM payouts p
                JOIN customers c ON p.customer_id = c.id
                JOIN investments i ON p.investment_id = i.id
                WHERE p.status = 'pending'
+                 AND i.status = 'active'
+                 AND i.current_balance > 0
+                 AND p.due_date >= '{$startOfMonth}'
+                 AND p.due_date <= '{$endOfMonth}'
                  AND p.investment_id NOT IN (
                      SELECT investment_id FROM payouts 
                      WHERE status = 'paid' 
-                       AND payment_date >= '{$startOfMonth}' 
-                       AND payment_date <= '{$endOfMonth}'
+                       AND due_date >= '{$startOfMonth}' 
+                       AND due_date <= '{$endOfMonth}'
                  )";
 if ($customerIdFilter > 0) {
     $sqlPending .= " AND p.customer_id = {$customerIdFilter}";

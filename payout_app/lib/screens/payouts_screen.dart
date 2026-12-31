@@ -1077,14 +1077,14 @@ class _PayoutsScreenState extends State<PayoutsScreen>
   ) {
     final now = DateTime.now();
 
-    // How many investments were paid this month in this capital category
+    // How many investments were paid for the current month in this capital category
     final paidThisMonth = paidPayouts
         .where((p) {
+          final dd = DateTime.tryParse(p.dueDate);
           final pd = p.paymentDate != null
               ? DateTime.tryParse(p.paymentDate!)
               : null;
-          final dd = DateTime.tryParse(p.dueDate);
-          final ref = pd ?? dd;
+          final ref = dd ?? pd;
           return ref != null && ref.year == now.year && ref.month == now.month;
         })
         .map((p) => p.investmentId)
@@ -1157,7 +1157,7 @@ class _PayoutsScreenState extends State<PayoutsScreen>
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    '$paidThisMonth investor(s) already paid for ${_monthLabel(now)} — hidden from list.',
+                    '$paidThisMonth ${isInvestor ? 'investor(s)' : 'investment(s)'} already paid for ${_monthLabel(now)} — hidden from list.',
                     style: AppFonts.font(
                       fontSize: 12,
                       color: AppTheme.tealDark,

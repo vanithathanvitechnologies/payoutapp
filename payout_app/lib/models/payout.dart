@@ -38,6 +38,7 @@ class Payout {
   });
 
   bool get isPaid => status.toLowerCase() == 'paid';
+  bool get isPending => status.toLowerCase() == 'pending';
   bool get isInvestor => capitalType != 'investment';
   bool get isInvestment => capitalType == 'investment';
 
